@@ -192,8 +192,7 @@ final class TalkModeManager {
             phase: self.phase,
             enabled: self.isEnabled && self.issue == nil,
             speaking: self.isSpeaking,
-            userSpeaking: self.isUserSpeechDetected,
-            microphoneMuted: self.isMicrophoneMuted)
+            userSpeaking: self.isUserSpeechDetected)
     }
     /// Set with the status that reports it; any later status clears it.
     private(set) var issue: OpenClawChatTalkIssue? {
