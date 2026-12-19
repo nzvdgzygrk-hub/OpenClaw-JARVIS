@@ -1,7 +1,8 @@
 import AVFAudio
 import Foundation
 
-/// Local, opt-in ambience. Never changes the shared voice audio session or microphone state.
+/// Generates a quiet, local JARVIS-style status tone. It never owns or changes
+/// the shared voice audio session.
 @MainActor
 final class JarvisPhaseSoundPlayer {
     static let enabledKey = "jarvis.sounds.enabled"
@@ -13,6 +14,23 @@ final class JarvisPhaseSoundPlayer {
     private var requestedPhase: TalkPhase?
     private var microphoneMuted = false
     private var playingPhase: TalkPhase?
+    private var routeObserver: NSObjectProtocol?
+
+    init() {
+        self.routeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.refresh() }
+        }
+    }
+
+    deinit {
+        if let routeObserver {
+            NotificationCenter.default.removeObserver(routeObserver)
+        }
+    }
 
     func update(
         phase: TalkPhase,
@@ -22,7 +40,9 @@ final class JarvisPhaseSoundPlayer {
         microphoneMuted: Bool)
     {
         self.microphoneMuted = microphoneMuted
-        guard enabled, !speaking, !userSpeaking, phase == .thinking || phase == .listening else {
+        guard enabled, !speaking, !userSpeaking, phase == .thinking else {
+            // Thinking ambience only. Silence while listening prevents the
+            // iPhone speaker from feeding the speech recognizer.
             self.stop()
             return
         }
@@ -41,40 +61,41 @@ final class JarvisPhaseSoundPlayer {
 
     private func refresh() {
         let defaults = UserDefaults.standard
-        // Allow very quiet ambience on the iPhone speaker while thinking only.
-        // Never play continuous ambience while listening on an open speaker.
         let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
-        let isolatedOutput = !outputs.isEmpty && outputs.allSatisfy {
-            [.headphones, .bluetoothA2DP, .bluetoothHFP, .bluetoothLE].contains($0.portType)
-        }
         let builtInOutput = !outputs.isEmpty && outputs.allSatisfy {
             [.builtInSpeaker, .builtInReceiver].contains($0.portType)
         }
+        let privateOutput = !outputs.isEmpty && outputs.allSatisfy {
+            [.headphones, .bluetoothA2DP, .bluetoothHFP, .bluetoothLE].contains($0.portType)
+        }
         guard defaults.bool(forKey: Self.enabledKey),
-              let phase = self.requestedPhase,
-              isolatedOutput || self.microphoneMuted || (builtInOutput && phase == .thinking)
+              self.requestedPhase == .thinking,
+              builtInOutput || privateOutput
         else {
             self.stopPlayback()
             return
         }
+
         let stored = defaults.object(forKey: Self.volumeKey) as? Double ?? Self.defaultVolume
-        let limit = builtInOutput && !self.microphoneMuted ? 0.12 : 0.35
-        let volume = Float(max(0, min(limit, stored)))
+        let ceiling = builtInOutput ? 0.12 : 0.35
+        let volume = Float(max(0, min(ceiling, stored)))
         guard volume > 0 else {
             self.stopPlayback()
             return
         }
-        if self.playingPhase == phase, let player = self.player, player.isPlaying {
+        if let player = self.player, player.isPlaying {
             player.volume = volume
             return
         }
         self.stopPlayback()
-        guard let player = try? AVAudioPlayer(data: Self.wave(thinking: phase == .thinking)) else { return }
+        guard let player = try? AVAudioPlayer(data: Self.wave()),
+              player.prepareToPlay()
+        else { return }
         player.volume = volume
         player.numberOfLoops = -1
         guard player.play() else { return }
         self.player = player
-        self.playingPhase = phase
+        self.playingPhase = .thinking
     }
 
     func stop() {
@@ -90,8 +111,9 @@ final class JarvisPhaseSoundPlayer {
         self.playingPhase = nil
     }
 
-    /// Original synthesized computer ambience; no external audio or downloads.
-    private static func wave(thinking: Bool) -> Data {
+    /// Original two-second synthesized electronic pulse; no bundled assets,
+    /// downloads, or external services.
+    private static func wave() -> Data {
         let rate = 22050
         let count = rate * 2
         var data = Data()
@@ -106,6 +128,7 @@ final class JarvisPhaseSoundPlayer {
             var little = value.littleEndian
             withUnsafeBytes(of: &little) { data.append(contentsOf: $0) }
         }
+
         ascii("RIFF")
         uint32(UInt32(36 + count * 2))
         ascii("WAVEfmt ")
@@ -118,14 +141,16 @@ final class JarvisPhaseSoundPlayer {
         uint16(16)
         ascii("data")
         uint32(UInt32(count * 2))
+
         let tau = 2 * Double.pi
         for index in 0 ..< count {
             let time = Double(index) / Double(rate)
-            let edge = min(1, min(time / 0.045, (2 - time) / 0.045))
-            let pulse = pow(0.5 + 0.5 * sin(tau * (thinking ? 2 : 1) * time), 3)
-            let base = sin(tau * 164 * time) * 0.12 + sin(tau * 246 * time) * 0.04
-            let detail = sin(tau * (thinking ? 740 : 440) * time) * 0.10 * pulse
-            let sample = Int16((base + detail) * edge * Double(Int16.max))
+            let fade = min(1, min(time / 0.05, (2 - time) / 0.05))
+            let pulse = pow(0.5 + 0.5 * sin(tau * time), 3)
+            let carrier = sin(tau * 164 * time) * 0.12
+                + sin(tau * 246 * time) * 0.04
+                + sin(tau * 740 * time) * 0.10 * pulse
+            let sample = Int16(carrier * fade * Double(Int16.max))
             uint16(UInt16(bitPattern: sample))
         }
         return data
