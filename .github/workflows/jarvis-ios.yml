@@ -1,0 +1,38 @@
+name: JARVIS iPhone IPA
+on:
+  push:
+    branches: [jarvis-sounds]
+    paths:
+      - '.github/workflows/jarvis-ios.yml'
+      - 'scripts/build-jarvis-ios.sh'
+      - 'apps/ios/Sources/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '12.15.0'
+      - name: Install build tools
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+          pnpm install --frozen-lockfile
+      - name: Build unsigned IPA
+        run: bash scripts/build-jarvis-ios.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-unsigned-IPA
+          path: apps/ios/build/jarvis-ipa/JARVIS-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
