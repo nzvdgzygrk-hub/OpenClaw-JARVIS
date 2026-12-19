@@ -16,8 +16,7 @@ final class JarvisPhaseSoundPlayer {
         phase: TalkPhase,
         enabled: Bool,
         speaking: Bool,
-        userSpeaking: Bool,
-        
+        userSpeaking: Bool)
     {
         guard enabled, !speaking, !userSpeaking, phase == .thinking else {
             // Thinking ambience only. Silence while listening prevents the
