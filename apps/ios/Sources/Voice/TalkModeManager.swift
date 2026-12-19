@@ -127,11 +127,19 @@ final class TalkModeManager {
     private static let redactedConfigSentinel = "__OPENCLAW_REDACTED__"
     private static let realtimePrefetchExpiryLeewaySeconds: TimeInterval = 30
     private static let preferredInputDeviceIDKey = "talk.preferredInputDeviceID"
-    var isEnabled: Bool = false
-    private(set) var isMicrophoneMuted: Bool = false
+    var isEnabled: Bool = false {
+        didSet { self.updateJarvisSounds() }
+    }
+    private(set) var isMicrophoneMuted: Bool = false {
+        didSet { self.updateJarvisSounds() }
+    }
     var isListening: Bool = false
-    var isSpeaking: Bool = false
-    var isUserSpeechDetected: Bool = false
+    var isSpeaking: Bool = false {
+        didSet { self.updateJarvisSounds() }
+    }
+    var isUserSpeechDetected: Bool = false {
+        didSet { self.updateJarvisSounds() }
+    }
     var isPushToTalkActive: Bool = false
     var hasActivePushToTalkSession: Bool {
         self.isPushToTalkActive || self.activePushToTalk != nil || self.finishingPushToTalk != nil
@@ -172,9 +180,25 @@ final class TalkModeManager {
         !self.activeRouteIsRealtime
     }
 
-    private(set) var phase: TalkPhase = .idle
+    private(set) var phase: TalkPhase = .idle {
+        didSet { self.updateJarvisSounds() }
+    }
+
+    @ObservationIgnored private let jarvisSounds = JarvisPhaseSoundPlayer()
+
+    private func updateJarvisSounds() {
+        guard !Self.isSimulator else { return }
+        self.jarvisSounds.update(
+            phase: self.phase,
+            enabled: self.isEnabled && self.issue == nil,
+            speaking: self.isSpeaking,
+            userSpeaking: self.isUserSpeechDetected,
+            microphoneMuted: self.isMicrophoneMuted)
+    }
     /// Set with the status that reports it; any later status clears it.
-    private(set) var issue: OpenClawChatTalkIssue?
+    private(set) var issue: OpenClawChatTalkIssue? {
+        didSet { self.updateJarvisSounds() }
+    }
     private(set) var watchPresentation: TalkWatchPresentation = .phase
     var statusText: String = "Off"
 
