@@ -185,9 +185,9 @@ struct LocalDeviceSettingsScreen: View {
                 .disabled(!canReply)
             Toggle("JARVIS computer sounds", isOn: self.$jarvisSoundsEnabled)
             if self.jarvisSoundsEnabled {
-                Slider(value: self.$jarvisSoundsVolume, in: 0 ... 0.35)
+                Slider(value: self.$jarvisSoundsVolume, in: 0 ... 0.12)
                     .accessibilityLabel("JARVIS sound volume")
-                SettingsFootnote("iPhone speaker sounds play quietly while thinking and stop for speech. Listening ambience requires headphones or a muted microphone.")
+                SettingsFootnote("Quiet generated sounds play through the iPhone speaker while thinking. They stop during listening and speech to avoid recognition feedback.")
             }
         } header: {
             SettingsSectionTitle("Status chimes")
