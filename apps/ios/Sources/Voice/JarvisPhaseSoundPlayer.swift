@@ -6,7 +6,7 @@ import Foundation
 final class JarvisPhaseSoundPlayer {
     static let enabledKey = "jarvis.sounds.enabled"
     static let volumeKey = "jarvis.sounds.volume"
-    static let defaultVolume = 0.18
+    static let defaultVolume = 0.12
 
     private var player: AVAudioPlayer?
     private var task: Task<Void, Never>?
@@ -41,21 +41,25 @@ final class JarvisPhaseSoundPlayer {
 
     private func refresh() {
         let defaults = UserDefaults.standard
-        // Speaker playback with an open microphone can cause false voice detection.
-        // Fail closed on unknown outputs (including AirPlay and car systems).
+        // Allow very quiet ambience on the iPhone speaker while thinking only.
+        // Never play continuous ambience while listening on an open speaker.
         let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
         let isolatedOutput = !outputs.isEmpty && outputs.allSatisfy {
             [.headphones, .bluetoothA2DP, .bluetoothHFP, .bluetoothLE].contains($0.portType)
         }
+        let builtInOutput = !outputs.isEmpty && outputs.allSatisfy {
+            [.builtInSpeaker, .builtInReceiver].contains($0.portType)
+        }
         guard defaults.bool(forKey: Self.enabledKey),
-              isolatedOutput || self.microphoneMuted,
-              let phase = self.requestedPhase
+              let phase = self.requestedPhase,
+              isolatedOutput || self.microphoneMuted || (builtInOutput && phase == .thinking)
         else {
             self.stopPlayback()
             return
         }
         let stored = defaults.object(forKey: Self.volumeKey) as? Double ?? Self.defaultVolume
-        let volume = Float(max(0, min(0.35, stored)))
+        let limit = builtInOutput && !self.microphoneMuted ? 0.12 : 0.35
+        let volume = Float(max(0, min(limit, stored)))
         guard volume > 0 else {
             self.stopPlayback()
             return
