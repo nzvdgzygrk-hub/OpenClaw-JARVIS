@@ -28,6 +28,8 @@ struct LocalDeviceSettingsScreen: View {
     @State private var permissions = IOSDeviceSettingsPermissions()
     /// Empty is Automatic. Talk reads it each time it starts listening (TalkSpeechLocale).
     @AppStorage(TalkSpeechLocale.phoneSelectionKey) private var talkLanguage = ""
+    @AppStorage(JarvisPhaseSoundPlayer.enabledKey) private var jarvisSoundsEnabled = false
+    @AppStorage(JarvisPhaseSoundPlayer.volumeKey) private var jarvisSoundsVolume = JarvisPhaseSoundPlayer.defaultVolume
 
     private var snapshot: DeviceSettingsSnapshot {
         IOSDeviceSettingsSnapshotProducer(appModel: self.appModel, appearanceModel: self.appearanceModel)
@@ -181,6 +183,12 @@ struct LocalDeviceSettingsScreen: View {
                 key: .talkReplyChimeEnabled,
                 value: canReply && voice.talkReplyChimeEnabled == true)
                 .disabled(!canReply)
+            Toggle("JARVIS computer sounds", isOn: self.$jarvisSoundsEnabled)
+            if self.jarvisSoundsEnabled {
+                Slider(value: self.$jarvisSoundsVolume, in: 0 ... 0.35)
+                    .accessibilityLabel("JARVIS sound volume")
+                SettingsFootnote("Computer sounds play through headphones or with the microphone muted to avoid voice feedback.")
+            }
         } header: {
             SettingsSectionTitle("Status chimes")
         } footer: {
