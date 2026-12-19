@@ -17,7 +17,7 @@ final class JarvisPhaseSoundPlayer {
         enabled: Bool,
         speaking: Bool,
         userSpeaking: Bool,
-        microphoneMuted: Bool)
+        
     {
         guard enabled, !speaking, !userSpeaking, phase == .thinking else {
             // Thinking ambience only. Silence while listening prevents the
@@ -41,19 +41,19 @@ final class JarvisPhaseSoundPlayer {
     private func refresh() {
         let defaults = UserDefaults.standard
         let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
-        let builtInOutput = !outputs.isEmpty && outputs.allSatisfy {
-            [.builtInSpeaker, .builtInReceiver].contains($0.portType)
+        let builtInSpeaker = !outputs.isEmpty && outputs.allSatisfy {
+            $0.portType == .builtInSpeaker
         }
         guard defaults.bool(forKey: Self.enabledKey),
               self.requestedPhase == .thinking,
-              builtInOutput
+              builtInSpeaker
         else {
             self.stopPlayback()
             return
         }
 
         let stored = defaults.object(forKey: Self.volumeKey) as? Double ?? Self.defaultVolume
-        let ceiling = builtInOutput ? 0.12 : 0.35
+        let ceiling = 0.12
         let volume = Float(max(0, min(ceiling, stored)))
         guard volume > 0 else {
             self.stopPlayback()
