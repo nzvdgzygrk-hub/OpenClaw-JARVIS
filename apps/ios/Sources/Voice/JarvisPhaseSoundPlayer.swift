@@ -12,26 +12,6 @@ final class JarvisPhaseSoundPlayer {
     private var player: AVAudioPlayer?
     private var task: Task<Void, Never>?
     private var requestedPhase: TalkPhase?
-    private var microphoneMuted = false
-    private var playingPhase: TalkPhase?
-    private var routeObserver: NSObjectProtocol?
-
-    init() {
-        self.routeObserver = NotificationCenter.default.addObserver(
-            forName: AVAudioSession.routeChangeNotification,
-            object: AVAudioSession.sharedInstance(),
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
-        }
-    }
-
-    deinit {
-        if let routeObserver {
-            NotificationCenter.default.removeObserver(routeObserver)
-        }
-    }
-
     func update(
         phase: TalkPhase,
         enabled: Bool,
@@ -39,7 +19,6 @@ final class JarvisPhaseSoundPlayer {
         userSpeaking: Bool,
         microphoneMuted: Bool)
     {
-        self.microphoneMuted = microphoneMuted
         guard enabled, !speaking, !userSpeaking, phase == .thinking else {
             // Thinking ambience only. Silence while listening prevents the
             // iPhone speaker from feeding the speech recognizer.
@@ -65,12 +44,9 @@ final class JarvisPhaseSoundPlayer {
         let builtInOutput = !outputs.isEmpty && outputs.allSatisfy {
             [.builtInSpeaker, .builtInReceiver].contains($0.portType)
         }
-        let privateOutput = !outputs.isEmpty && outputs.allSatisfy {
-            [.headphones, .bluetoothA2DP, .bluetoothHFP, .bluetoothLE].contains($0.portType)
-        }
         guard defaults.bool(forKey: Self.enabledKey),
               self.requestedPhase == .thinking,
-              builtInOutput || privateOutput
+              builtInOutput
         else {
             self.stopPlayback()
             return
@@ -95,7 +71,6 @@ final class JarvisPhaseSoundPlayer {
         player.numberOfLoops = -1
         guard player.play() else { return }
         self.player = player
-        self.playingPhase = .thinking
     }
 
     func stop() {
@@ -108,7 +83,6 @@ final class JarvisPhaseSoundPlayer {
     private func stopPlayback() {
         self.player?.stop()
         self.player = nil
-        self.playingPhase = nil
     }
 
     /// Original two-second synthesized electronic pulse; no bundled assets,
