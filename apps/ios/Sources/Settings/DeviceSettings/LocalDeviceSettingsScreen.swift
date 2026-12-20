@@ -28,8 +28,9 @@ struct LocalDeviceSettingsScreen: View {
     @State private var permissions = IOSDeviceSettingsPermissions()
     /// Empty is Automatic. Talk reads it each time it starts listening (TalkSpeechLocale).
     @AppStorage(TalkSpeechLocale.phoneSelectionKey) private var talkLanguage = ""
-    @AppStorage(JarvisPhaseSoundPlayer.enabledKey) private var jarvisSoundsEnabled = false
+    @AppStorage(JarvisPhaseSoundPlayer.enabledKey) private var jarvisSoundsEnabled = true
     @AppStorage(JarvisPhaseSoundPlayer.volumeKey) private var jarvisSoundsVolume = JarvisPhaseSoundPlayer.defaultVolume
+    @AppStorage(JarvisPhaseSoundPlayer.styleKey) private var jarvisSoundsStyle = JarvisPhaseSoundPlayer.defaultStyle
 
     private var snapshot: DeviceSettingsSnapshot {
         IOSDeviceSettingsSnapshotProducer(appModel: self.appModel, appearanceModel: self.appearanceModel)
@@ -185,9 +186,14 @@ struct LocalDeviceSettingsScreen: View {
                 .disabled(!canReply)
             Toggle("JARVIS computer sounds", isOn: self.$jarvisSoundsEnabled)
             if self.jarvisSoundsEnabled {
+                Picker("Sound style", selection: self.$jarvisSoundsStyle) {
+                    Text("Arc reactor").tag("reactor")
+                    Text("Hologram").tag("hologram")
+                    Text("Deep core").tag("core")
+                }
                 Slider(value: self.$jarvisSoundsVolume, in: 0 ... 0.12)
                     .accessibilityLabel("JARVIS sound volume")
-                SettingsFootnote("Quiet generated sounds play through the iPhone speaker while thinking. They stop during listening and speech to avoid recognition feedback.")
+                SettingsFootnote("Choose a smooth, original JARVIS ambience. It plays through the iPhone speaker while thinking and stops during listening and speech.")
             }
         } header: {
             SettingsSectionTitle("Status chimes")
