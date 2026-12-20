@@ -58,6 +58,8 @@ struct RootTabs: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.openClawHasVerticalToolbar) private var hasVerticalToolbar
+    @AppStorage("jarvis.autoStartLiveVoice") private var jarvisAutoStartLiveVoice = true
+    @State private var jarvisAutoVoiceStartedThisForeground = false
     @AppStorage("screen.preventSleep") private var preventSleep: Bool = true
     @AppStorage("onboarding.requestID") private var onboardingRequestID: Int = 0
     @AppStorage("gateway.onboardingComplete") private var onboardingComplete: Bool = false
@@ -644,6 +646,9 @@ struct RootTabs: View {
             .onChange(of: self.scenePhase) { _, newValue in
                 self.sidebarModel.setSnoozeWakeUpdatesActive(newValue == .active)
                 self.updateIdleTimer()
+                if newValue == .background {
+                    self.jarvisAutoVoiceStartedThisForeground = false
+                }
                 guard newValue == .active else { return }
                 self.handleLiveVoiceStartRequest()
                 self.maybeRequestLocalNetworkAccess(reason: "scene_active")
@@ -708,6 +713,16 @@ struct RootTabs: View {
                 self.maybeRequestLocalNetworkAccess(reason: "onboarding_dismissed")
             }
             .onChange(of: self.appModel.pendingLiveVoiceStart) { _, _ in
+                self.handleLiveVoiceStartRequest()
+            }
+            .task(id: self.jarvisAutoVoiceReady) {
+                guard self.jarvisAutoVoiceReady else { return }
+                // Allow the scene activation callbacks to admit microphone use first.
+                await Task.yield()
+                guard !Task.isCancelled, self.jarvisAutoVoiceReady else { return }
+                self.jarvisAutoVoiceStartedThisForeground = true
+                guard !self.appModel.talkMode.isEnabled else { return }
+                self.appModel.requestLiveVoiceStart()
                 self.handleLiveVoiceStartRequest()
             }
             .onChange(of: self.appModel.openChatRequestID) { _, newValue in
@@ -899,6 +914,32 @@ extension RootTabs {
         self.selectSidebarDestination(.chat)
     }
 
+    static func shouldAutoStartJarvisVoice(
+        enabled: Bool,
+        alreadyStarted: Bool,
+        sceneActive: Bool,
+        startupReady: Bool,
+        gatewayConnected: Bool,
+        onboardingPresented: Bool,
+        isFixture: Bool) -> Bool
+    {
+        enabled && !alreadyStarted && sceneActive && startupReady && gatewayConnected
+            && !onboardingPresented && !isFixture
+    }
+
+    private var jarvisAutoVoiceReady: Bool {
+        Self.shouldAutoStartJarvisVoice(
+            enabled: self.jarvisAutoStartLiveVoice,
+            alreadyStarted: self.jarvisAutoVoiceStartedThisForeground,
+            sceneActive: self.scenePhase == .active,
+            startupReady: self.didApplyInitialChatSession && self.didEvaluateOnboarding
+                && (self.hasConnectedOnce || self.hasExistingGatewayConfig()),
+            gatewayConnected: self.appModel.isOperatorGatewayConnected,
+            onboardingPresented: self.showOnboarding,
+            isFixture: self.appModel.isScreenshotFixtureModeEnabled || self.appModel.isAppleReviewDemoModeEnabled
+                || self.appModel.isLocalGatewayFixtureEnabled)
+    }
+
     private func handleLiveVoiceStartRequest() {
         guard self.didApplyInitialChatSession, self.didEvaluateOnboarding,
               self.scenePhase == .active, self.appModel.pendingLiveVoiceStart
@@ -906,6 +947,9 @@ extension RootTabs {
         if !self.showOnboarding {
             self.presentedSheet = nil
             self.showGatewayProblemDetails = false
+            if self.appModel.isOperatorGatewayConnected {
+                self.jarvisAutoVoiceStartedThisForeground = true
+            }
         }
         self.appModel.consumeLiveVoiceStartRequest(
             isSceneActive: true,

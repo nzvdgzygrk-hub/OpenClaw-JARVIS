@@ -5,6 +5,7 @@ import SwiftUI
 struct NativeChatSettingsScreen: View {
     @Environment(NodeAppModel.self) private var appModel
     @AppStorage(ChatPreferences.showAssistantTraceKey) private var showsAssistantTrace = true
+    @AppStorage("jarvis.autoStartLiveVoice") private var jarvisAutoStartLiveVoice = true
     @AppStorage(ChatPreferences.showsReasoningKey) private var showsReasoning: Bool?
     @AppStorage(ChatPreferences.showsToolCallsKey) private var showsToolCalls: Bool?
     @AppStorage(ChatPreferences.keepsCommentaryKey) private var keepsCommentary = true
@@ -65,6 +66,18 @@ struct NativeChatSettingsScreen: View {
 
     var body: some View {
         Form {
+            Section {
+                Toggle(isOn: self.$jarvisAutoStartLiveVoice) {
+                    Text(verbatim: "Sprachgespräch beim Öffnen starten")
+                        .font(SettingsType.label)
+                }
+                .tint(OpenClawBrand.switchOn)
+                .accessibilityIdentifier("jarvis-auto-start-live-voice")
+            } header: {
+                SettingsSectionTitle("JARVIS")
+            } footer: {
+                Text(verbatim: "Startet nach dem Öffnen automatisch ein Sprachgespräch, sobald die Gateway-Verbindung bereit ist.")
+            }
             self.endPullSection
 
             Section {

@@ -8,6 +8,27 @@ import UIKit
 
 @MainActor
 struct RootTabsPresentationTests {
+    @Test func `JARVIS automatic voice starts only when eligible once per foreground`() {
+        func eligible(
+            enabled: Bool = true, started: Bool = false, active: Bool = true,
+            ready: Bool = true, connected: Bool = true, onboarding: Bool = false,
+            fixture: Bool = false) -> Bool
+        {
+            RootTabs.shouldAutoStartJarvisVoice(
+                enabled: enabled, alreadyStarted: started, sceneActive: active,
+                startupReady: ready, gatewayConnected: connected,
+                onboardingPresented: onboarding, isFixture: fixture)
+        }
+        #expect(eligible())
+        #expect(!eligible(enabled: false))
+        #expect(!eligible(started: true))
+        #expect(!eligible(active: false))
+        #expect(!eligible(ready: false))
+        #expect(!eligible(connected: false))
+        #expect(!eligible(onboarding: true))
+        #expect(!eligible(fixture: true))
+    }
+
     @Test func `notification switch is on only when iOS allows alerts and this iPhone is set up`() {
         #expect(NotificationDeliveryChoice.isOn(
             authorization: .authorized, servingEnabled: true, usesHostedRelay: true, disclosureAccepted: true))
