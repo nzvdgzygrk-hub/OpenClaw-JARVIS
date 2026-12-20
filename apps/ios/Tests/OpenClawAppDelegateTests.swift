@@ -62,6 +62,20 @@ import UIKit
         }
     }
 
+    @Test func `only the exact JARVIS shortcut URL starts live voice`() throws {
+        for (link, expected) in [
+            ("openclaw-jarvis://start-live-voice", true),
+            ("openclaw://start-live-voice", false),
+            ("openclaw-jarvis://start-live-voice?message=hi", false),
+            ("openclaw-jarvis://start-live-voice#other", false),
+            ("openclaw-jarvis://start-live-voice/other", false),
+            ("openclaw-jarvis://dashboard", false),
+        ] {
+            let url = try #require(URL(string: link))
+            #expect(OpenClawAppModelRegistry.isJarvisLiveVoiceURL(url) == expected)
+        }
+    }
+
     @Test func `live voice intent exposes its description through the AppIntent protocol`() {
         let intent: any AppIntent.Type = StartLiveVoiceIntent.self
         #expect(intent.description != nil)

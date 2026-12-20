@@ -67,6 +67,10 @@ enum OpenClawAppModelRegistry {
     /// App Intents can arrive before SwiftUI installs the single application model.
     private static var pendingLiveVoiceStart = false
 
+    nonisolated static func isJarvisLiveVoiceURL(_ url: URL) -> Bool {
+        url.absoluteString == "openclaw-jarvis://start-live-voice"
+    }
+
     static func requestLiveVoiceStart() {
         guard let appModel else {
             self.pendingLiveVoiceStart = true
@@ -772,6 +776,10 @@ struct OpenClawApp: App {
                         OpenClawType.refreshUIKitAppearance(in: Self.connectedWindows())
                     })
                 .onOpenURL { url in
+                    if OpenClawAppModelRegistry.isJarvisLiveVoiceURL(url) {
+                        OpenClawAppModelRegistry.requestLiveVoiceStart()
+                        return
+                    }
                     // A tap on the Live Activity opens the session it shows.
                     if let sessionKey = OpenClawActivityLink.sessionKey(from: url) {
                         self.appModel.openChat(sessionKey: sessionKey)
