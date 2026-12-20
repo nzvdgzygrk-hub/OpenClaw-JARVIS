@@ -6,6 +6,9 @@ on:
       - '.github/workflows/jarvis-ios.yml'
       - 'scripts/build-jarvis-ios.sh'
       - 'apps/ios/Sources/**'
+      - 'apps/ios/Resources/JarvisSounds/**'
+      - 'apps/ios/project.yml'
+      - 'scripts/generate-jarvis-sounds.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,3 +37,4 @@ jobs:
           path: apps/ios/build/jarvis-ipa/JARVIS-unsigned.ipa
           if-no-files-found: error
           retention-days: 7
+

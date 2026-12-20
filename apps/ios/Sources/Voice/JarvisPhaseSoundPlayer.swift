@@ -1,45 +1,77 @@
 import AVFAudio
+import Combine
 import Foundation
 
-/// Generates a quiet, local JARVIS-style thinking ambience. It never owns or changes
-/// the shared voice audio session.
 @MainActor
 final class JarvisPhaseSoundPlayer {
     static let enabledKey = "jarvis.sounds.enabled"
-    static let volumeKey = "jarvis.sounds.volume"
-    static let styleKey = "jarvis.sounds.style"
-    static let defaultVolume = 0.12
-    static let defaultStyle = "reactor"
+    static let volumeKey = "jarvis.sounds.level.v2"
+    static let styleKey = "jarvis.sounds.selection.v2"
+    static let startupKey = "jarvis.sounds.startup"
+    static let defaultVolume = 0.7
+    static let defaultStyle = "digital-h"
 
-    private enum Style: String {
-        case reactor
-        case hologram
-        case core
-    }
-
-    private var player: AVAudioPlayer?
-    private var playingStyle: Style?
+    private var state = JarvisSoundState()
+    private var phase: JarvisSoundState.Phase = .inactive
+    private var available = false
+    private var userSpeaking = false
+    private var microphoneActive = false
+    private var interrupted = false
+    private var ambience: AVAudioPlayer?
+    private var startup: AVAudioPlayer?
+    private var playingStyle: String?
     private var task: Task<Void, Never>?
-    private var requestedPhase: TalkPhase?
+    private var interruptionSubscription: AnyCancellable?
+
+    init() {
+        self.interruptionSubscription = NotificationCenter.default.publisher(
+            for: AVAudioSession.interruptionNotification)
+            .sink { @Sendable [weak self] notification in
+                let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+                let began = rawType == AVAudioSession.InterruptionType.began.rawValue
+                Task { @MainActor [weak self] in
+                    self?.interrupted = began
+                    self?.refresh()
+                }
+            }
+    }
 
     func update(
         phase: TalkPhase,
         enabled: Bool,
+        available: Bool,
         speaking: Bool,
-        userSpeaking: Bool)
+        userSpeaking: Bool,
+        microphoneActive: Bool)
     {
-        guard enabled, !speaking, !userSpeaking, phase == .thinking else {
-            // Thinking ambience only. Silence while listening prevents the
-            // iPhone speaker from feeding the speech recognizer.
-            self.stop()
+        self.state.setLive(enabled)
+        self.available = available
+        self.userSpeaking = userSpeaking
+        self.microphoneActive = microphoneActive
+        if speaking || phase == .speaking {
+            self.phase = .speaking
+        } else if phase == .thinking {
+            self.phase = .thinking
+        } else if phase == .listening || phase == .connecting {
+            self.phase = .listening
+        } else {
+            self.phase = .inactive
+        }
+        guard enabled else {
+            self.task?.cancel()
+            self.task = nil
+            self.startup?.stop()
+            self.startup = nil
+            self.ambience?.stop()
+            self.ambience = nil
+            self.playingStyle = nil
             return
         }
-        self.requestedPhase = phase
         self.refresh()
         if self.task == nil {
             self.task = Task { [weak self] in
                 while !Task.isCancelled {
-                    try? await Task.sleep(for: .milliseconds(150))
+                    try? await Task.sleep(for: .milliseconds(50))
                     guard !Task.isCancelled, let self else { return }
                     self.refresh()
                 }
@@ -47,128 +79,73 @@ final class JarvisPhaseSoundPlayer {
         }
     }
 
+    func noteInputActivity(hold: TimeInterval = 0.65) {
+        self.state.noteSpeech(now: ProcessInfo.processInfo.systemUptime, hold: hold)
+        self.silence()
+    }
+
     private func refresh() {
         let defaults = UserDefaults.standard
         let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
-        let builtInSpeaker = !outputs.isEmpty && outputs.allSatisfy {
-            $0.portType == .builtInSpeaker
-        }
-        let enabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
-        guard enabled,
-              self.requestedPhase == .thinking,
-              builtInSpeaker
-        else {
-            self.stopPlayback()
-            return
-        }
-
-        let storedVolume = defaults.object(forKey: Self.volumeKey) as? Double ?? Self.defaultVolume
-        let volume = Float(max(0, min(0.12, storedVolume)))
-        guard volume > 0 else {
-            self.stopPlayback()
-            return
-        }
-
-        let rawStyle = defaults.string(forKey: Self.styleKey) ?? Self.defaultStyle
-        let style = Style(rawValue: rawStyle) ?? .reactor
-        if let player = self.player, player.isPlaying, self.playingStyle == style {
-            player.volume = volume
-            return
-        }
-
-        self.stopPlayback()
-        guard let player = try? AVAudioPlayer(data: Self.wave(for: style)),
-              player.prepareToPlay()
-        else { return }
-        player.volume = volume
-        player.numberOfLoops = -1
-        guard player.play() else { return }
-        self.player = player
-        self.playingStyle = style
-    }
-
-    func stop() {
-        self.requestedPhase = nil
-        self.task?.cancel()
-        self.task = nil
-        self.stopPlayback()
-    }
-
-    private func stopPlayback() {
-        self.player?.stop()
-        self.player = nil
-        self.playingStyle = nil
-    }
-
-    /// Smooth, original synthesized ambiences with no short repeating beeps.
-    private static func wave(for style: Style) -> Data {
-        let rate = 22050
-        let duration = 4.0
-        let count = Int(Double(rate) * duration)
-        var data = Data()
-        func ascii(_ value: String) {
-            data.append(contentsOf: value.utf8)
-        }
-        func uint16(_ value: UInt16) {
-            var little = value.littleEndian
-            withUnsafeBytes(of: &little) { data.append(contentsOf: $0) }
-        }
-        func uint32(_ value: UInt32) {
-            var little = value.littleEndian
-            withUnsafeBytes(of: &little) { data.append(contentsOf: $0) }
-        }
-
-        ascii("RIFF")
-        uint32(UInt32(36 + count * 2))
-        ascii("WAVEfmt ")
-        uint32(16)
-        uint16(1)
-        uint16(1)
-        uint32(UInt32(rate))
-        uint32(UInt32(rate * 2))
-        uint16(2)
-        uint16(16)
-        ascii("data")
-        uint32(UInt32(count * 2))
-
-        let tau = 2 * Double.pi
-        for index in 0 ..< count {
-            let time = Double(index) / Double(rate)
-            let fade = min(1, min(time / 0.18, (duration - time) / 0.18))
-            let slowBreath = 0.78 + 0.22 * sin(tau * 0.25 * time)
-            let sample: Double
-
-            switch style {
-            case .reactor:
-                // Warm, layered low tones with a slowly moving glassy overtone.
-                let drift = 5 * sin(tau * 0.125 * time)
-                sample = slowBreath * (
-                    0.19 * sin(tau * 82.4 * time)
-                        + 0.11 * sin(tau * 123.5 * time)
-                        + 0.07 * sin(tau * 164.8 * time)
-                        + 0.035 * sin(tau * (329.6 + drift) * time))
-
-            case .hologram:
-                // Airy, spacious chord with gentle movement and no percussive attack.
-                let shimmer = 1 + 0.06 * sin(tau * 0.18 * time)
-                sample = slowBreath * (
-                    0.12 * sin(tau * 196 * time)
-                        + 0.10 * sin(tau * 247 * time)
-                        + 0.08 * sin(tau * 294 * time)
-                        + 0.045 * shimmer * sin(tau * 392 * time))
-
-            case .core:
-                // A deeper continuous computer hum with a slow spectral sweep.
-                let sweep = 410 + 105 * sin(tau * 0.25 * time)
-                sample = slowBreath * (
-                    0.18 * sin(tau * 73.4 * time)
-                        + 0.08 * sin(tau * 110 * time)
-                        + 0.045 * sin(tau * sweep * time))
+        let speaker = !outputs.isEmpty && outputs.allSatisfy { $0.portType == .builtInSpeaker }
+        let output = self.state.output(
+            phase: self.phase,
+            enabled: defaults.object(forKey: Self.enabledKey) as? Bool ?? true,
+            startupEnabled: defaults.object(forKey: Self.startupKey) as? Bool ?? true,
+            available: self.available && speaker && !self.interrupted,
+            userSpeaking: self.userSpeaking,
+            microphoneActive: self.microphoneActive,
+            volume: defaults.object(forKey: Self.volumeKey) as? Double ?? Self.defaultVolume,
+            now: ProcessInfo.processInfo.systemUptime)
+        switch output {
+        case .silent:
+            self.silence()
+        case let .startup(volume):
+            self.ambience?.pause()
+            self.startup = self.makePlayer("jarvis-start-g", loop: false)
+            self.startup?.volume = volume
+            _ = self.startup?.play()
+        case let .ambience(volume):
+            if let startup = self.startup, startup.isPlaying {
+                if self.microphoneActive {
+                    startup.volume = min(startup.volume, 0.18)
+                }
+                return
             }
-
-            let pcm = Int16(max(-1, min(1, sample * fade)) * Double(Int16.max))
-            uint16(UInt16(bitPattern: pcm))
+            self.startup = nil
+            let selection = defaults.string(forKey: Self.styleKey) ?? Self.defaultStyle
+            let style = self.phase == .thinking && selection == "analysis-c" ? "analysis-c" : Self.defaultStyle
+            if self.playingStyle != style || self.ambience == nil {
+                self.ambience?.stop()
+                self.ambience = self.makePlayer(style == "analysis-c" ? "jarvis-analysis-c" : "jarvis-work-h", loop: true)
+                self.playingStyle = style
+            }
+            if let ambience = self.ambience {
+                if ambience.isPlaying {
+                    if abs(ambience.volume - volume) > 0.001 {
+                        ambience.setVolume(volume, fadeDuration: 0.12)
+                    }
+                } else {
+                    ambience.volume = volume
+                    _ = ambience.play()
+                }
+            }
         }
-        return data
+    }
+
+    private func silence() {
+        self.startup?.stop()
+        self.startup = nil
+        self.ambience?.pause()
+    }
+
+    private func makePlayer(_ name: String, loop: Bool) -> AVAudioPlayer? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "wav", subdirectory: "JarvisSounds"),
+              let player = try? AVAudioPlayer(contentsOf: url),
+              player.prepareToPlay()
+        else { return nil }
+        player.numberOfLoops = loop ? -1 : 0
+        return player
     }
 }
+

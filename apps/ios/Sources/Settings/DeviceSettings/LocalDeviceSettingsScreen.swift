@@ -32,6 +32,8 @@ struct LocalDeviceSettingsScreen: View {
     @AppStorage(JarvisPhaseSoundPlayer.volumeKey) private var jarvisSoundsVolume = JarvisPhaseSoundPlayer.defaultVolume
     @AppStorage(JarvisPhaseSoundPlayer.styleKey) private var jarvisSoundsStyle = JarvisPhaseSoundPlayer.defaultStyle
 
+    @AppStorage(JarvisPhaseSoundPlayer.startupKey) private var jarvisStartupEnabled = true
+
     private var snapshot: DeviceSettingsSnapshot {
         IOSDeviceSettingsSnapshotProducer(appModel: self.appModel, appearanceModel: self.appearanceModel)
             .snapshot(
@@ -186,14 +188,21 @@ struct LocalDeviceSettingsScreen: View {
                 .disabled(!canReply)
             Toggle("JARVIS computer sounds", isOn: self.$jarvisSoundsEnabled)
             if self.jarvisSoundsEnabled {
-                Picker("Sound style", selection: self.$jarvisSoundsStyle) {
-                    Text("Arc reactor").tag("reactor")
-                    Text("Hologram").tag("hologram")
-                    Text("Deep core").tag("core")
+                Toggle(isOn: self.$jarvisStartupEnabled) {
+                    Text(verbatim: "G – Live-Startsignal").font(SettingsType.label)
                 }
-                Slider(value: self.$jarvisSoundsVolume, in: 0 ... 0.12)
+                Picker("Denkklang", selection: self.$jarvisSoundsStyle) {
+                    Text(verbatim: "H – Digitale Arbeit und Scan").font(SettingsType.label).tag("digital-h")
+                    Text(verbatim: "C – Analysemodus").font(SettingsType.label).tag("analysis-c")
+                }
+                HStack {
+                    Text(verbatim: "Lautstärke").font(SettingsType.label)
+                    Spacer()
+                    Text(verbatim: "\(Int(self.jarvisSoundsVolume * 100)) %").font(SettingsType.label)
+                }
+                Slider(value: self.$jarvisSoundsVolume, in: 0 ... 1)
                     .accessibilityLabel("JARVIS sound volume")
-                SettingsFootnote("Choose a smooth, original JARVIS ambience. It plays through the iPhone speaker while thinking and stops during listening and speech.")
+                SettingsFootnote(verbatim: "Live läuft leise im Hintergrund, beim Denken lauter. Bei deiner Sprache und bei JARVIS’ Antwort pausieren die Töne. Freisprechen muss eingeschaltet sein.")
             }
         } header: {
             SettingsSectionTitle("Status chimes")
@@ -400,3 +409,4 @@ private struct LocalDeviceSettingsConsentAnchor: UIViewRepresentable {
 
     func updateUIView(_ uiView: UIView, context: Context) {}
 }
+

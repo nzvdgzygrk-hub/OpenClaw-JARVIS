@@ -133,7 +133,9 @@ final class TalkModeManager {
     private(set) var isMicrophoneMuted: Bool = false {
         didSet { self.updateJarvisSounds() }
     }
-    var isListening: Bool = false
+    var isListening: Bool = false {
+        didSet { self.updateJarvisSounds() }
+    }
     var isSpeaking: Bool = false {
         didSet { self.updateJarvisSounds() }
     }
@@ -190,9 +192,13 @@ final class TalkModeManager {
         guard !Self.isSimulator else { return }
         self.jarvisSounds.update(
             phase: self.phase,
-            enabled: self.isEnabled && self.issue == nil,
+            enabled: self.isEnabled,
+            available: self.issue == nil && self.audioSessionIsActive && self.captureMode != .pushToTalk,
             speaking: self.isSpeaking,
-            userSpeaking: self.isUserSpeechDetected)
+            userSpeaking: self.isUserSpeechDetected,
+            microphoneActive: !self.isMicrophoneMuted && (
+                self.isListening || self.recognitionRequest != nil ||
+                    self.realtimeSession != nil || self.realtimeRelaySession != nil))
     }
     /// Set with the status that reports it; any later status clears it.
     private(set) var issue: OpenClawChatTalkIssue? {
@@ -243,7 +249,9 @@ final class TalkModeManager {
 
     private var isStarting = false
     private var startAttemptID = 0
-    private var captureMode: CaptureMode = .idle
+    private var captureMode: CaptureMode = .idle {
+        didSet { self.updateJarvisSounds() }
+    }
     private var foregroundAudioCaptureAllowed = true
     private var foregroundPushToTalkAllowed = true
     private var activePushToTalk: ActivePushToTalk?
@@ -263,7 +271,9 @@ final class TalkModeManager {
     private let allowSimulatorCapture: Bool
     private let gatewaySpeechSynthesizerOverride: (any TalkGatewaySpeechSynthesizing)?
     private let audioSessionDeactivationAction: (@MainActor () throws -> Void)?
-    private var audioSessionIsActive = false
+    private var audioSessionIsActive = false {
+        didSet { self.updateJarvisSounds() }
+    }
 
     private let audioEngine = AVAudioEngine()
     private var inputTapInstalled = false
@@ -1801,6 +1811,9 @@ final class TalkModeManager {
         }
         if raw >= threshold {
             self.lastAudioActivity = Date()
+            if !self.isMicrophoneMuted {
+                self.jarvisSounds.noteInputActivity()
+            }
         }
     }
 
@@ -2021,6 +2034,9 @@ final class TalkModeManager {
             return
         }
         let trimmed = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty, !self.isMicrophoneMuted {
+            self.jarvisSounds.noteInputActivity(hold: 1.0)
+        }
         let ttsActive = self.isSpeechOutputActive
         if ttsActive, self.interruptOnSpeech {
             if self.shouldInterrupt(with: trimmed) {
@@ -2716,6 +2732,9 @@ final class TalkModeManager {
                 else { return }
                 // Same smoothing as the SFSpeech tap so route switches keep the wave feel.
                 self.micLevel = (self.micLevel * 0.80) + (level * 0.20)
+                if level >= 0.12, !self.isMicrophoneMuted {
+                    self.jarvisSounds.noteInputActivity()
+                }
             },
             onOutputLevel: { [weak self] level in
                 guard let self, self.realtimeRelayGeneration == relayGeneration else { return }
@@ -4561,7 +4580,7 @@ private final class AudioTapLevels: @unchecked Sendable {
         var shouldEmitLevel = false
         self.lock.lock()
         let now = Date()
-        if now.timeIntervalSince(self.lastLevelEmitAt) >= 0.12 {
+        if now.timeIntervalSince(self.lastLevelEmitAt) >= 0.04 {
             self.lastLevelEmitAt = now
             shouldEmitLevel = true
         }
@@ -4595,6 +4614,9 @@ extension TalkModeManager: TalkRealtimeWebRTCSessionDelegate {
         if self.isListening, let input {
             // Same smoothing as the SFSpeech tap so route switches keep the wave feel.
             self.micLevel = (self.micLevel * 0.80) + (input * 0.20)
+            if input >= 0.12, !self.isMicrophoneMuted {
+                self.jarvisSounds.noteInputActivity()
+            }
         }
         if self.isSpeaking, let output {
             self.playbackLevel = output
@@ -4973,3 +4995,4 @@ private struct IncrementalPrefetchedAudio {
     let chunks: [Data]
     let outputFormat: String?
 }
+

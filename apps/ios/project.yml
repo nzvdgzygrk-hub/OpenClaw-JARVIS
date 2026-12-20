@@ -74,6 +74,9 @@ targets:
       - path: Resources/Licenses
         type: folder
         buildPhase: resources
+      - path: Resources/JarvisSounds
+        type: folder
+        buildPhase: resources
       - path: Sources/Fonts
         buildPhase: resources
       - path: Resources/Localizable.xcstrings
@@ -654,3 +657,4 @@ targets:
         CFBundleDisplayName: "$(PRODUCT_NAME)"
         CFBundleShortVersionString: "$(OPENCLAW_MARKETING_VERSION)"
         CFBundleVersion: "$(OPENCLAW_BUILD_VERSION)"
+
